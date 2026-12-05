@@ -4,6 +4,19 @@ Notable changes per release. All platforms ship from a unified `main` and publis
 (mac → Windows → Linux; see `DEPLOY.md`). When cutting a release, move **Unreleased** down under the new
 version number and bump `desktop/package.json`.
 
+## Unreleased — next: 0.1.115
+
+**Mining**
+- **Every block you mine carries the notzero marker, even with your own coinbase tag.** Other copies of the app
+  spot a win by finding `/BitcoinLottery/0.1/getnotzero.com/` in the block. A custom tag used to replace it, so a
+  win by someone who had typed their own message would have gone unnoticed. Your message now follows the marker
+  (up to ~60 bytes), and the URL tells any other miner reading the block where it came from.
+
+**Dashboard**
+- **The network-win celebration says what it can prove.** Your node can confirm that a tagged block is real, but
+  any miner can write the tag, so it no longer claims a solo miner on a regular computer found it. It now says the
+  block carries the notzero tag, and whether your node checked it or it was only seen on a public explorer.
+
 ## 0.1.114
 
 **Dashboard**

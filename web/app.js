@@ -4708,8 +4708,10 @@ function drawNetWinBadge(wins) {
   netWinHit = null;
   if (!wins.length) return;
   const latest = wins[0];
-  const tag = latest.verified ? "solo, verified on your node" : "tagged on a public explorer — unverified";
-  const label = `🎉 a lottery miner won block #${latest.height.toLocaleString()}${wins.length > 1 ? ` (${wins.length} total)` : ""} — ${tag} · click to celebrate`;
+  // Honest about what can be checked: your node can confirm the block is real and carries the tag, never WHO
+  // mined it — any miner can write /BitcoinLottery/ into a coinbase.
+  const tag = latest.verified ? "real block, checked by your node" : "seen on a public explorer, unverified";
+  const label = `🎉 block #${latest.height.toLocaleString()} carries the notzero tag${wins.length > 1 ? ` (${wins.length} total)` : ""} — ${tag} · click to celebrate`;
   ctx.font = "700 12px -apple-system, system-ui, sans-serif";
   const tw = ctx.measureText(label).width;
   netWinHit = { x: W / 2 - tw / 2, y: H - 44, w: tw, h: 20, win: latest };
@@ -4793,7 +4795,7 @@ function drawCelebration() {
   if (celebration.preview) text("PREVIEW — illustrative; this is what winning looks like", cx, cy - 124, { size: 12, weight: 700, color: `rgba(255,180,80,${0.9 * a})`, align: "center", baseline: "middle" });
   text(you ? "★  YOU FOUND A BLOCK  ★" : "★  A LOTTERY MINER WON  ★", cx, cy - 92, { size: 38, weight: 800, color: `rgba(255,200,70,${a})`, align: "center", baseline: "middle" });
   const h = celebration.height || 0;
-  text(you ? (h ? `block #${h.toLocaleString()} is yours` : "a block is yours") : (h ? `block #${h.toLocaleString()} — found by someone running this` : "found by someone running this software"), cx, cy - 56, { size: 15, weight: 600, color: `rgba(255,255,255,${0.7 * a})`, align: "center", baseline: "middle" });
+  text(you ? (h ? `block #${h.toLocaleString()} is yours` : "a block is yours") : (h ? `block #${h.toLocaleString()} carries the notzero tag` : "a block carries the notzero tag"), cx, cy - 56, { size: 15, weight: 600, color: `rgba(255,255,255,${0.7 * a})`, align: "center", baseline: "middle" });
   const hash = celebration.hash || "";
   if (hash) {
     const show = hash.slice(0, 48), lead = leadingZeroHexChars(hash);
@@ -4802,8 +4804,8 @@ function drawCelebration() {
     text(`${lead} leading zeros — below the target`, cx, cy + 4, { size: 11, color: `rgba(90,225,140,${0.85 * a})`, align: "center", baseline: "middle" });
   }
   text(`${celebration.reward.toFixed(3)} BTC`, cx, cy + 40, { size: 30, weight: 800, color: `rgba(90,230,150,${a})`, align: "center", baseline: "middle" });
-  text(you ? "it was never zero — and it just landed on you" : "it was never zero — and it just landed on one of us", cx, cy + 74, { size: 14, weight: 600, color: `rgba(255,210,90,${a})`, align: "center", baseline: "middle" });
-  text(you ? "any computer, no data center, no fee — this is what a non-zero chance looks like" : (celebration.verified ? "a solo miner on a regular computer just beat the data centers — verified on your node" : "a block carries the /BitcoinLottery/ tag (seen on a public explorer — not verified by your node)"), cx, cy + 98, { size: 12, color: `rgba(255,255,255,${0.55 * a})`, align: "center", baseline: "middle" });
+  text(you ? "it was never zero — and it just landed on you" : "it was never zero — and this block says it landed on one of us", cx, cy + 74, { size: 14, weight: 600, color: `rgba(255,210,90,${a})`, align: "center", baseline: "middle" });
+  text(you ? "any computer, no data center, no fee — this is what a non-zero chance looks like" : (celebration.verified ? "your node checked the block is real · the tag says notzero, though any miner could write it" : "seen on a public explorer · your node hasn't checked this block"), cx, cy + 98, { size: 12, color: `rgba(255,255,255,${0.55 * a})`, align: "center", baseline: "middle" });
   // your block's journey — animated so the preview shows the whole thing (a real win recaps it, ending confirmed)
   if (you) {
     const sT = reduceMotion ? 7 : t;

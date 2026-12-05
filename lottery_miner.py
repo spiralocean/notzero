@@ -877,6 +877,23 @@ def _serialize_varint(value: int) -> bytes:
     return b"\xff" + struct.pack("<Q", value)
 
 
+# Every block this app mines carries this marker, custom tag or not. It is how every other copy of the app finds
+# a win (by reading the public chain — no server), and the URL tells anyone else reading the coinbase who it was.
+# A custom tag used to REPLACE it, so a win by someone who had typed their own message went unnoticed by everyone.
+COINBASE_MARKER = b"/BitcoinLottery/0.1/getnotzero.com/"
+
+
+def coinbase_tag_bytes(coinbase_tag: str = "") -> bytes:
+    """The marker, then the operator's own message (if any). A tag that already carries /BitcoinLottery/ is kept
+    as typed, so someone who pasted the old default (or their own variant of it) doesn't get it twice."""
+    custom = (coinbase_tag or "").strip().encode("utf-8")
+    if not custom:
+        return COINBASE_MARKER
+    if b"/BitcoinLottery/" in custom:
+        return custom
+    return COINBASE_MARKER + custom
+
+
 def build_coinbase_transaction(
     height: int,
     coinbase_value: int,
@@ -890,7 +907,7 @@ def build_coinbase_transaction(
     # the operator's vanity tag (or the default). The BIP34 height push must come first; consensus caps the
     # whole scriptSig at 100 bytes, so trim the tag to whatever room is left after the height push.
     height_push = _encode_height(height)
-    tag_bytes = (coinbase_tag or "").strip().encode("utf-8") or b"/BitcoinLottery/0.1/getnotzero.com/"
+    tag_bytes = coinbase_tag_bytes(coinbase_tag)
     tag_bytes = tag_bytes[: max(0, 100 - len(height_push))]
     script_sig = height_push + tag_bytes
     tx = struct.pack("<I", 2)
