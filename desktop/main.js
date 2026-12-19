@@ -69,6 +69,7 @@ process.on("unhandledRejection", showStartupError);
 
 const NodeLifecycle = require("./node-lifecycle"); // managed-node provisioning (Phases 1–2)
 const LanPeers = require("./lan-peers"); // Settings → your other computers as node peers
+const HomeNetwork = require("./home-network"); // …linked only while on a home network
 const LanPair = require("./lan-pair"); // Settings → "Find my other computers": a 5-minute pairing window
 const NodeProvision = require("./node-provision");
 const { autoUpdater } = require("electron-updater"); // background auto-update from dl.getnotzero.com
@@ -1287,10 +1288,55 @@ const nodeRecovery = createNodeRecovery({
 });
 const onManagedState = (s) => nodeRecovery.onState(s.state, s.detail, { quitting: isQuitting });
 
+// ---- your other computers, home network only (home-network.js) ----
+// Linking opens the node's P2P port on every interface, which is right at home and wrong on a café's Wi-Fi. So
+// the node launches with the computer list only while this computer is on a network the user linked it on;
+// anywhere else it launches as if the list were empty (outbound-only, nothing listening). The list itself is
+// kept, so coming home turns linking straight back on.
+let lanLinkActive = false;  // what the running node was launched with
+let lanNullStreak = 0;      // consecutive "can't tell which network" readings (see watchHomeNetwork)
+function readCfgSafe() { try { return JSON.parse(fs.readFileSync(configPath(), "utf8")); } catch (_) { return null; } }
+function writeCfgSafe(cfg) { try { fs.writeFileSync(configPath(), JSON.stringify(cfg, null, 2), { mode: 0o600 }); return true; } catch (_) { return false; } }
+function lanPeersForLaunch() {
+  const cfg = readCfgSafe() || {};
+  const peers = Array.isArray(cfg.lan_peers) ? cfg.lan_peers : [];
+  if (!peers.length) { lanLinkActive = false; return []; }
+  const net = HomeNetwork.currentNetworkId();
+  // Linked before this check existed: the network it's on now is taken as the one it was set up on. Close to
+  // always true (the feature is for computers in one house), and the alternative silently unlinks everyone.
+  if (!Array.isArray(cfg.lan_home) && net) {
+    cfg.lan_home = HomeNetwork.rememberHome(net, []);
+    if (writeCfgSafe(cfg)) console.log("[notzero] node: remembered this network as home for linking your computers");
+  }
+  lanLinkActive = HomeNetwork.isHome(net, cfg.lan_home);
+  if (!lanLinkActive) console.log(`[notzero] node: ${net ? "not on your home network" : "can't tell which network this is"} — linking your other computers is paused, the node won't listen`);
+  return lanLinkActive ? peers : [];
+}
+// A laptop that sleeps at home and wakes at a café keeps its launch flags until the node restarts, so look again
+// every minute and on wake, and restart the node when the answer changes. Turning linking OFF on a recognisably
+// different network happens at once. "Can't tell" (no route yet just after wake, a VPN) has to hold for two
+// readings before it turns linking off, so a blip on waking at home doesn't cost two node restarts.
+function watchHomeNetwork() {
+  const cfg = readCfgSafe();
+  if (!cfg || cfg.node_mode !== "managed" || !managed || !(cfg.lan_peers || []).length) { lanNullStreak = 0; return; }
+  if (!["ready", "syncing"].includes(managedState.state)) return; // mid-download/start: the next launch reads it anyway
+  const net = HomeNetwork.currentNetworkId();
+  lanNullStreak = net ? 0 : lanNullStreak + 1;
+  const want = HomeNetwork.isHome(net, cfg.lan_home);
+  if (want === lanLinkActive) return;
+  if (!want && !net && lanNullStreak < 2) return;
+  console.log(`[notzero] node: ${want ? "back on your home network — linking your other computers" : "left your home network — pausing linking"}; restarting the node`);
+  retryManagedNode();
+}
+app.whenReady().then(() => {
+  setInterval(watchHomeNetwork, 60_000).unref();
+  try { powerMonitor.on("resume", () => setTimeout(watchHomeNetwork, 5000)); } catch (_) {}
+});
+
 async function startManagedNode() {
   if (managed) return;
   managedLog = []; lastLogKey = "";
-  managed = NodeLifecycle.createManagedNode({ dataRoot: DATA_DIR, lanPeers: () => { try { return JSON.parse(fs.readFileSync(configPath(), "utf8")).lan_peers || []; } catch (_) { return []; } }, onState: (s) => { managedState = s; logManaged(s); onManagedState(s); } });
+  managed = NodeLifecycle.createManagedNode({ dataRoot: DATA_DIR, lanPeers: lanPeersForLaunch, onState: (s) => { managedState = s; logManaged(s); onManagedState(s); } });
   try {
     await managed.start(); // download → verify → launch → snapshot → first sync sample
     // The node is reachable now (still syncing). Wire its RPC into config and start the BRIDGE so
@@ -1405,11 +1451,42 @@ function handleLanPeers(req, res) {
     let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(configPath(), "utf8")); } catch (_) {}
     const changed = JSON.stringify(cfg.lan_peers || []) !== JSON.stringify(peers);
     cfg.lan_peers = peers;
+    // The first time computers are linked, the network this happens on becomes home. Later saves don't add
+    // networks — re-saving the list at a café mustn't quietly make the café home. That takes the explicit
+    // "This is my home network" button (handleLanHome).
+    if (peers.length && !(Array.isArray(cfg.lan_home) && cfg.lan_home.length)) { const net = HomeNetwork.currentNetworkId(); if (net) cfg.lan_home = HomeNetwork.rememberHome(net, []); }
     try { fs.writeFileSync(configPath(), JSON.stringify(cfg, null, 2), { mode: 0o600 }); } catch (_) { return json(200, { ok: false, error: "couldn't save" }); }
     const restarting = changed && cfg.node_mode === "managed" && !!managed;
     if (restarting) { console.log(`[notzero] node: other computers now ${peers.length ? peers.join(", ") : "none"} — restarting the node to apply`); retryManagedNode(); }
     json(200, { ok: true, peers, rejected, restarting });
   });
+}
+
+// Settings → "This is my home network" (POST {add:true}) / "Forget my home networks" (POST {forget:true}).
+// Restarts the node only when that changes whether it should be linking right now.
+function handleLanHome(req, res) {
+  let body = "";
+  req.on("data", (c) => { body += c; if (body.length > 1000) req.destroy(); });
+  req.on("end", () => {
+    const json = (obj) => { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };
+    let p = {}; try { p = JSON.parse(body); } catch (_) {}
+    const cfg = readCfgSafe(); if (!cfg) return json({ ok: false, error: "no settings yet" });
+    const net = HomeNetwork.currentNetworkId();
+    if (p.forget) cfg.lan_home = [];
+    else if (p.add) { if (!net) return json({ ok: false, error: "can't tell which network this is" }); cfg.lan_home = HomeNetwork.rememberHome(net, cfg.lan_home); }
+    if (!writeCfgSafe(cfg)) return json({ ok: false, error: "couldn't save" });
+    const want = !!(cfg.lan_peers || []).length && HomeNetwork.isHome(net, cfg.lan_home);
+    const restarting = want !== lanLinkActive && cfg.node_mode === "managed" && !!managed;
+    if (restarting) { console.log(`[notzero] node: home networks changed — ${want ? "linking" : "pausing linking"}; restarting the node`); retryManagedNode(); }
+    json({ ok: true, restarting, ...lanLinkStatus(cfg, net) });
+  });
+}
+// /config is polled, and reading the network runs two short commands synchronously — so answer from a reading at
+// most 20s old there. Launch and the watcher always read fresh.
+let netCache = { at: 0, id: null };
+function networkIdCached() { if (Date.now() - netCache.at > 20_000) netCache = { at: Date.now(), id: HomeNetwork.currentNetworkId() }; return netCache.id; }
+function lanLinkStatus(cfg, net = networkIdCached()) {
+  return { lan_home_here: HomeNetwork.isHome(net, cfg.lan_home), lan_home_known: !!net, lan_home_count: (cfg.lan_home || []).length };
 }
 
 // Settings → "Find my other computers". POST {start:true|false} opens or closes the pairing window; GET is
@@ -1559,6 +1636,7 @@ function startServer() {
       if (req.method === "POST" && urlPath === "/best-seen") { handleBestSeen(req, res); return; }
       if (req.method === "POST" && urlPath === "/lan-peers") { handleLanPeers(req, res); return; }
       if (urlPath === "/lan-find") { handleLanFind(req, res); return; }
+      if (req.method === "POST" && urlPath === "/lan-home") { handleLanHome(req, res); return; }
       if (req.method === "POST" && urlPath === "/ambient-config") { handleAmbientConfig(req, res); return; }
       if (req.method === "POST" && urlPath === "/ambient-open") { openAmbient(true); res.writeHead(200, { "Content-Type": "application/json" }); res.end('{"ok":true}'); return; } // the dashboard's ambient-view button
       if (req.method === "POST" && urlPath === "/update/held") { promptHeldUpdateDialog(); res.writeHead(200, { "Content-Type": "application/json" }); res.end('{"ok":true}'); return; } // the "waiting for Bitcoin" pill → wait / install now
@@ -1583,6 +1661,7 @@ function startServer() {
         out.platform = process.platform; // lets the dashboard word the close/quit note per-OS (tray on Windows, ⌘Q on macOS)
         out.lan_peers = Array.isArray(cfg.lan_peers) ? cfg.lan_peers : []; // your other computers as node peers (lan-peers.js)
         out.this_computer = LanPeers.thisComputerName(); // what to type on the OTHER computers to reach this one
+        if (out.lan_peers.length) Object.assign(out, lanLinkStatus(cfg)); // is linking on here, or paused (home-network.js)
         out.best_seen_at = cfg.best_seen_at || ""; // the newest best the user has dismissed — dashboard toast + ambient line show until then
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); res.end(JSON.stringify(out)); return;
       }

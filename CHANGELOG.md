@@ -6,6 +6,17 @@ version number and bump `desktop/package.json`.
 
 ## Unreleased — next: 0.1.115
 
+**Security**
+- **Linking your computers only happens on your home network.** With other computers listed in Settings, your
+  node opened its connection port on every network, so on a café or hotel Wi-Fi anyone there could connect to it
+  and see that the laptop runs one. It now links only on the network where you first saved the list, recognised by
+  its router (only a hash is stored). On any other network it pauses linking and accepts no connections. It checks
+  every minute and on wake, and restarts the node when that changes. Settings shows whether linking is on or paused,
+  with a "This is my home network" link for a second home. Computers linked before this update take the network
+  they're on when it updates as home.
+- **The app's node can't hold a wallet.** It now runs with Bitcoin Core's wallet turned off. It never held one
+  (winnings go straight to your own address), but now none can be created in it, by accident or otherwise.
+
 **Mining**
 - **Every block you mine carries the notzero marker, even with your own coinbase tag.** Other copies of the app
   spot a win by finding `/BitcoinLottery/0.1/getnotzero.com/` in the block. A custom tag used to replace it, so a

@@ -119,7 +119,10 @@ function createManagedNode({ dataRoot, rpcport = P.MANAGED_RPC_PORT, onState = (
   }
 
   function launch() {
-    const args = [`-datadir=${paths.datadir}`];
+    // -disablewallet: the managed node never holds keys (payouts go straight to the user's own address), so the
+    // wallet module isn't even loaded and no wallet can be created in this datadir, by accident or by anything
+    // that reaches the RPC port. A flag rather than a conf line because writeConf() never rewrites an old conf.
+    const args = [`-datadir=${paths.datadir}`, "-disablewallet"];
     // A node we already know is caught up gets a small UTXO cache and mempool instead of the ones Core sizes
     // for initial sync (~1.3 GB of headroom between them on a 16 GB machine) — see SYNCED_DBCACHE_MIB. Passed
     // on the command line, not written into bitcoin.conf, for two reasons: writeConf() never overwrites an

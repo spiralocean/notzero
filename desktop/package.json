@@ -48,6 +48,7 @@
       "window-bounds.js",
       "window-health.js",
       "lan-peers.js",
+      "home-network.js",
       "lan-pair.js",
       "ambient-wake.js",
       "boot-settle.js",
