@@ -96,6 +96,8 @@
   .others a { color: var(--muted); text-decoration: none; border-bottom: 1px dotted rgba(255,255,255,0.2); }
   .others a:hover { color: var(--orange); border-color: var(--orange); }
   .others .sep { opacity: 0.4; margin: 0 9px; }
+  .phone-note { margin-top: 14px; max-width: 552px; font-family: var(--mono); font-size: 13px; line-height: 1.6; color: var(--muted); }
+  .phone-note .copy-link { font: inherit; color: var(--orange); background: none; border: 0; border-bottom: 1px dotted var(--orange); padding: 0; cursor: pointer; }
   .first-open { margin-top: 10px; max-width: 552px; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; color: var(--muted); }
   .first-open b { color: var(--ink); font-weight: 500; }
   .first-open code { color: var(--orange); font-size: 12px; }
@@ -245,6 +247,9 @@
        the Mac never does; saying how past it, right under the button, is the difference between one more click
        and giving up. Empty for Mac. -->
   <p class="first-open rise" id="first-open" style="animation-delay:.48s" hidden></p>
+  <!-- Phones only (filled by the script): the app runs on a computer, so a phone visitor gets a way to send the
+       link to themselves instead of a Mac installer their phone can't open. -->
+  <p class="phone-note rise" id="phone-note" style="animation-delay:.48s" hidden></p>
   <div class="rise" id="dlcount" style="animation-delay:.5s; font-size:12px; color:rgba(255,255,255,0.6); margin-top:10px; text-align:center; min-height:14px; font-family:ui-monospace,monospace;"></div>
   <div class="verify rise" style="animation-delay:.56s">
     <span class="vmark">✓</span>
@@ -387,7 +392,27 @@
     return "mac";
   }
   const os = detectOS();
+  // Phones and tablets can't run the app. iPadOS reports itself as a Mac, so it's told apart by its touch screen.
+  const isPhone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (/Mac/i.test(navigator.platform || "") && navigator.maxTouchPoints > 1);
+  const SITE_URL = "https://getnotzero.com";
+  // Send the link to yourself: the phone's own share sheet (Messages, Mail, Notes, Reminders, AirDrop to a Mac),
+  // or a copy of the link where there's no share sheet. Nothing is sent to us or stored.
+  async function sendToComputer(btn) {
+    const data = { title: "notzero", text: "notzero: a real shot at a Bitcoin block, on my computer. Install it from", url: SITE_URL };
+    if (navigator.share) { try { await navigator.share(data); return; } catch (e) { if (e && e.name === "AbortError") return; } }
+    const ok = await copyText(SITE_URL);
+    const lbl = btn.querySelector(".lbl"); if (!lbl) return;
+    const was = lbl.childNodes[0].nodeValue; lbl.childNodes[0].nodeValue = ok ? "Link copied ✓ " : "getnotzero.com ";
+    setTimeout(() => { lbl.childNodes[0].nodeValue = was; }, 2000);
+  }
+  function configPhoneBtn(btn) {
+    const arr = btn.querySelector(".arr"), lbl = btn.querySelector(".lbl"), sub = btn.querySelector("small");
+    btn.href = "#"; btn.classList.remove("soon"); arr.textContent = "↗";
+    lbl.childNodes[0].nodeValue = "Send it to your computer "; sub.textContent = "for Mac, Windows & Linux";
+    btn.addEventListener("click", (e) => { e.preventDefault(); sendToComputer(btn); });
+  }
   function configBtn(btn) {
+    if (isPhone) return configPhoneBtn(btn);
     const arr = btn.querySelector(".arr"), lbl = btn.querySelector(".lbl"), sub = btn.querySelector("small");
     if (os === "mac") {
       btn.href = MAC_URL; btn.classList.remove("soon"); arr.textContent = "↓";
@@ -413,7 +438,14 @@
     if (!el) return;
     el.innerHTML = FIRST_OPEN[o] || ""; el.hidden = !FIRST_OPEN[o];
   }
-  showFirstOpen(os);
+  if (!isPhone) showFirstOpen(os);
+  if (isPhone) {
+    const el = document.getElementById("phone-note");
+    el.innerHTML = 'notzero runs on a <b>Mac, Windows or Linux computer</b>, not on phones. Send yourself the link and open it there, or <button class="copy-link" type="button">copy getnotzero.com</button>. Meanwhile, the live demo works right here.';
+    el.hidden = false;
+    const b = el.querySelector(".copy-link");
+    b.addEventListener("click", async () => { if (await copyText(SITE_URL)) { b.textContent = "copied ✓"; setTimeout(() => { b.textContent = "copy getnotzero.com"; }, 1600); } });
+  }
   // trust line: show the Apple-notarization line to EVERYONE (it's a credibility signal), but keep it scoped
   // to "the Mac app" and say "macOS confirms" — so a Windows/Linux reader isn't misled that THEIR download is
   // signed (Windows/Linux ship unsigned, no paid cert).
@@ -426,12 +458,12 @@
   const DL_MIN_SHOW = 500;
   // build the alternate per-OS links FIRST (they're real downloads too) so the counter can wire them
   // alongside the two primary buttons — Win/Linux clicks from this row used to slip through uncounted.
-  document.getElementById("others").innerHTML =
+  document.getElementById("others").innerHTML = isPhone ? "Available for Mac · Windows · Linux" :
     `Available now: <a href="${MAC_URL}">Mac · Intel &amp; Apple Silicon</a><span class="sep">·</span><a href="${WIN_URL}">Windows 10/11</a><span class="sep">·</span><a href="${LINUX_URL}">Linux · x86_64 AppImage</a>`;
   (function () {
     const el = document.getElementById("dlcount");
     fetch("/api/downloads").then((r) => r.json()).then((d) => {
-      if (el && typeof d.count === "number" && d.count >= DL_MIN_SHOW) el.textContent = "↓ " + d.count.toLocaleString() + " downloads so far";
+      if (el && !isPhone && typeof d.count === "number" && d.count >= DL_MIN_SHOW) el.textContent = "↓ " + d.count.toLocaleString() + " downloads so far";
     }).catch(() => {});
     const osFromHref = (h) => (h === WIN_URL ? "win" : h === LINUX_URL ? "linux" : h === MAC_URL ? "mac" : os); // alternate links carry their own OS; buttons use the detected one
     const bump = (osName) => { try { if (localStorage.getItem("nz.dl")) return; localStorage.setItem("nz.dl", "1"); } catch (_) {} try { navigator.sendBeacon("/api/downloads?os=" + encodeURIComponent(osName || os)); } catch (_) {} };
@@ -440,7 +472,7 @@
   })();
   // show the current downloadable version next to the button (auto-pulled from the update feed)
   fetch("/api/version").then((r) => r.json()).then((d) => {
-    if (d.version) ["dl-sub", "dl-sub2"].forEach((id) => { const s = document.getElementById(id); if (s) s.textContent = s.textContent + " · v" + d.version; });
+    if (d.version && !isPhone) ["dl-sub", "dl-sub2"].forEach((id) => { const s = document.getElementById(id); if (s) s.textContent = s.textContent + " · v" + d.version; });
   }).catch(() => {});
 
   // keep the odds current: per-ticket odds = difficulty × 2^32, recomputed from LIVE difficulty so the figure
