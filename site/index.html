@@ -143,6 +143,18 @@
 
   /* sections */
   section.blk { padding: 78px 0; }
+  /* The Deep — the app's ambient view, as one quiet full-bleed band. A seamless 20s loop of the swarm drifting
+     (no block landing, so it never visibly repeats); edges fade into the page so it reads as a window, not a box. */
+  .deep { position: relative; z-index: 1; margin: 10px 0 0; }
+  .deep-frame { position: relative; height: clamp(300px, 56vw, 540px); overflow: hidden; background: url("deep-poster.jpg") center / cover no-repeat;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 78%, transparent 100%), linear-gradient(to right, transparent 0%, #000 14%, #000 86%, transparent 100%);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 78%, transparent 100%), linear-gradient(to right, transparent 0%, #000 14%, #000 86%, transparent 100%);
+    mask-composite: intersect; }
+  .deep-frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .deep-cap { max-width: 620px; margin: 14px auto 0; padding: 0 28px; text-align: center; font-family: var(--serif); font-size: clamp(19px, 2.3vw, 24px); line-height: 1.35; color: var(--muted); }
+  .deep-cap em { color: var(--ink); font-style: italic; }
+  .deep-note { max-width: 620px; margin: 8px auto 0; padding: 0 28px; text-align: center; font-family: var(--mono); font-size: 12.5px; color: var(--faint); }
   .sec-k { font-family: var(--mono); font-size: 12px; letter-spacing: 2.5px; text-transform: uppercase; color: var(--faint); margin-bottom: 26px; display: flex; align-items: center; gap: 12px; }
   .sec-k::before { content: ""; width: 18px; height: 1px; background: var(--orange); }
   h2 { font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 5vw, 46px); line-height: 1.04; letter-spacing: -0.5px; max-width: 16ch; }
@@ -310,6 +322,17 @@
     </div>
   </div>
 </section>
+
+<div class="deep reveal" aria-label="The ambient view: a drifting sea of Bitcoin transactions slowly gathering into a block">
+  <div class="deep-frame">
+    <video id="deep-video" muted loop playsinline preload="none" poster="deep-poster.jpg" aria-hidden="true">
+      <source src="deep.webm" type="video/webm">
+      <source src="deep.mp4" type="video/mp4">
+    </video>
+  </div>
+  <p class="deep-cap">If you like, when your computer rests, notzero becomes <em>this</em>: the network's transactions drifting in the dark, gathering into the next block.</p>
+  <p class="deep-note">Optional, and off until you switch it on. Open it any time from the app, or let it appear when your computer is idle.</p>
+</div>
 
 <section class="blk wrap reveal">
   <div class="sec-k">How it works</div>
@@ -520,6 +543,16 @@
     const orig = btn.textContent; btn.textContent = "Copied ✓"; btn.classList.add("done");
     setTimeout(() => { btn.textContent = orig; btn.classList.remove("done"); }, 1600);
   }));
+
+  // ---- the Deep: play only while on screen; reduced motion keeps the still frame ----
+  (function () {
+    const v = document.getElementById("deep-video");
+    if (!v) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { v.remove(); return; }
+    new IntersectionObserver((es) => es.forEach((e) => {
+      if (e.isIntersecting) { const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); } else v.pause();
+    }), { threshold: 0.15 }).observe(v);
+  })();
 
   // ---- scroll reveals ----
   const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: 0.12 });
