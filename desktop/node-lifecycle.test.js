@@ -12,7 +12,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const { updateSyncedMarker } = require("./node-lifecycle.js");
+const { updateSyncedMarker, lowerPriority, NODE_PRIORITY } = require("./node-lifecycle.js");
 const P = require("./node-provision.js");
 
 const tmpFlag = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "nz-lifecycle-")), "chain-synced");
@@ -96,4 +96,24 @@ test("after a Core bump, older Core folders go and the pinned one stays", () => 
   assert.deepEqual(P.removeOldCores(dir).sort(), ["bitcoin-31.0", "bitcoin-31.1"].filter((n) => n !== `bitcoin-${P.CORE_VERSION}`));
   assert.deepEqual(fs.readdirSync(dir).sort(), ["bitcoin-31.1.tar.gz", `bitcoin-${P.CORE_VERSION}`, "bitcoin-notes"].sort());
   assert.deepEqual(P.removeOldCores(path.join(dir, "missing")), []);
+});
+
+test("the node runs below normal priority, so the person's own work always comes first", () => {
+  const calls = [];
+  assert.equal(lowerPriority(4242, (pid, p) => calls.push([pid, p])), true);
+  assert.deepEqual(calls, [[4242, NODE_PRIORITY]]);
+  assert.ok(NODE_PRIORITY > 0 && NODE_PRIORITY <= 19, "positive = lower priority; 19 is the floor on Unix");
+  // best effort: no pid (spawn failed) or a refused setPriority leaves the node running at normal priority
+  assert.equal(lowerPriority(undefined, () => calls.push("x")), false);
+  assert.equal(lowerPriority(1, () => { throw new Error("EPERM"); }), false);
+  assert.equal(calls.length, 1);
+});
+
+test("lowering a real process's priority works on this OS", () => {
+  const { spawn } = require("child_process");
+  const c = spawn(process.execPath, ["-e", "setTimeout(()=>{},2000)"]);
+  try {
+    assert.equal(lowerPriority(c.pid), true);
+    assert.equal(os.getPriority(c.pid), NODE_PRIORITY);
+  } finally { c.kill(); }
 });

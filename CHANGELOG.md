@@ -4,6 +4,19 @@ Notable changes per release. All platforms ship from a unified `main` and publis
 (mac → Windows → Linux; see `DEPLOY.md`). When cutting a release, move **Unreleased** down under the new
 version number and bump `desktop/package.json`.
 
+## Unreleased — next: 0.1.116
+
+**Node**
+- **The first-time history check steps aside while you use your computer.** The app's Bitcoin node now runs
+  below normal priority, so whatever you're doing gets the processor first and the node takes what's left. It
+  still runs flat out while your computer is idle. Once the check finishes the node barely uses the processor, so
+  nothing else changes.
+
+**Setup**
+- **Honest timing for the history check.** Setup said the background check takes "several hours". On most
+  computers it's a day to a couple of weeks. The setup screen now says so, and the dashboard notice says the
+  check gives way while you're using the computer.
+
 ## 0.1.115
 
 **Security**

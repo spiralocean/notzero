@@ -83,6 +83,18 @@ async function updateSyncedMarker({ flagPath, mineable, getChainstates }) {
   return true;
 }
 
+// Run bitcoind below normal priority, so whatever the person is doing gets the CPU first and the node takes
+// only what's left. This is what makes the one-time history check (days of block validation after an
+// assumeutxo fast start) bearable: busy computer → it yields; idle computer → it runs flat out. No idle
+// detection, no restarts, no knob. Once synced the node barely uses CPU, so the low priority costs nothing.
+// os.setPriority maps 10 to nice 10 on macOS/Linux and BELOW_NORMAL on Windows. Best effort: a failure
+// just leaves the node at normal priority, as before.
+const NODE_PRIORITY = 10;
+function lowerPriority(pid, setPriority = require("os").setPriority) {
+  if (!pid) return false;
+  try { setPriority(pid, NODE_PRIORITY); return true; } catch (_) { return false; }
+}
+
 // Map a getblockchaininfo result to our state + a 0..1 progress for the UI.
 function syncStateFrom(info) {
   const ibd = info.initialblockdownload !== false;
@@ -135,6 +147,7 @@ function createManagedNode({ dataRoot, rpcport = P.MANAGED_RPC_PORT, onState = (
     // so a changed list takes effect on the node's next start — see lan-peers.js.
     try { args.push(...LanPeers.lanPeerArgs(lanPeers())); } catch (_) {}
     child = spawn(paths.bitcoind, args, { stdio: ["ignore", "ignore", "pipe"] });
+    lowerPriority(child.pid);
     let errTail = "";
     if (child.stderr) child.stderr.on("data", (d) => { errTail = (errTail + d.toString()).slice(-800); }); // keep bitcoind's own error output
     child.on("error", (e) => { const was = child; child = null; if (!stopping && was) emit(STATES.ERROR, null, `couldn't start the node: ${e.message}`); });
@@ -325,4 +338,4 @@ function createManagedNode({ dataRoot, rpcport = P.MANAGED_RPC_PORT, onState = (
   return { paths, rpcUrl, start, sync, stop, rpc, rpcConfig, ensureCore, writeConf, get state() { return lastState; }, get pid() { return child && child.pid; } };
 }
 
-module.exports = { STATES, createManagedNode, syncStateFrom, rpcOverCookie, updateSyncedMarker };
+module.exports = { STATES, createManagedNode, syncStateFrom, rpcOverCookie, updateSyncedMarker, lowerPriority, NODE_PRIORITY };

@@ -4874,7 +4874,10 @@ function render(ts) {
   if (bvTop) {
     const mine = !isDesktop || nodeMode === "managed"; // a node you brought may be another machine
     const pct = isDesktop ? "" : ` · ${(bvTop.progress * 100).toFixed(0)}%`; // no pill outside the app, so say it here
-    const line = `${mine ? "Your computer is" : "Your node is"} busy with a one-time check of Bitcoin's history${pct} — it quiets down when the check finishes. Mining is already running.`;
+    // "gives way" is a promise only the node notzero launched can keep (it runs below normal priority —
+    // desktop/node-lifecycle.js lowerPriority); a node you brought runs at whatever priority you gave it.
+    const yields = isDesktop && nodeMode === "managed";
+    const line = `${mine ? "Your computer is" : "Your node is"} busy with a one-time check of Bitcoin's history${pct} — ${yields ? "it gives way whenever you're using it" : "it quiets down when the check finishes"}. Mining is already running.`;
     ctx.font = "600 12px -apple-system, system-ui, sans-serif";
     const tw = ctx.measureText(line).width, max = W - PAD * 2, size = tw > max ? Math.max(9, 12 * max / tw) : 12;
     text(line, W / 2, 68, { size, weight: 600, color: `rgba(255,180,80,${0.78 + 0.12 * Math.sin(clock * 1.5)})`, align: "center", baseline: "middle" });
